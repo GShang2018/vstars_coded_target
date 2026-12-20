@@ -2,196 +2,438 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>V-STARS Coded Target 检测（编码块检测）</title>
 <link rel="icon" href="data:,">
 <style>
+  :root {
+    --ink: #f1f3f5;
+    --muted: #a7aeb8;
+    --dim: #727b87;
+    --line: rgba(255, 255, 255, .08);
+    --line2: rgba(255, 255, 255, .14);
+    --glass: rgba(18, 19, 22, .9);
+    --accent: #3ddc84;
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #0a0f1a; color: #dbe5f0;
+  html, body { margin: 0; height: 100%; background: #000; color: var(--ink);
     font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; overflow: hidden; }
-  body { display: flex; flex-direction: column; font-size: 13px; }
+  body { position: relative; font-size: 13px; -webkit-tap-highlight-color: transparent; }
 
-  header { height: 48px; flex: none; display: flex; align-items: center; gap: 10px;
-    padding: 0 12px; background: #0e1626; border-bottom: 1px solid #1d2b42; }
-  header .title { font-weight: 700; font-size: 15px; letter-spacing: .3px; white-space: nowrap; }
-  header .title small { font-weight: 400; color: #6f86a3; font-size: 11px; margin-left: 6px; }
-  header .grow { flex: 1; }
-  button, select, input[type=number] { background: #16233a; color: #dbe5f0; border: 1px solid #2a3d5c;
-    border-radius: 6px; padding: 5px 10px; font-size: 12px; font-family: inherit; cursor: pointer; }
-  button:hover { background: #1d2f4d; border-color: #3b557e; }
-  button.primary { background: #14532d; border-color: #1f7a44; color: #b9f6ca; }
-  button.primary:hover { background: #166534; }
-  button.danger { background: #4a1d1d; border-color: #7a2b2b; color: #ffb4b4; }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  select { padding: 4px 6px; }
+  button, select, input[type=number] { font-family: inherit; color: var(--ink); }
+  button { cursor: pointer; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  select, input[type=number] { background: rgba(255, 255, 255, .06); border: 1px solid var(--line2);
+    border-radius: 8px; padding: 5px 8px; font-size: 12px; color: var(--ink); }
+  select { cursor: pointer; }
+  select option { background: #181a1e; color: #f1f3f5; }
 
-  #cam { position: fixed; left: -8px; top: -8px; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
-  #statusChip { font-size: 12px; padding: 3px 10px; border-radius: 20px; background: #16233a;
-    border: 1px solid #2a3d5c; color: #8fa6c4; white-space: nowrap; }
-  #statusChip.on { color: #7ef2a8; border-color: #1f7a44; background: #0f2c1d; }
-  #statusChip.err { color: #ff9b9b; border-color: #7a2b2b; background: #331616; }
-
-  main { flex: 1; display: flex; min-height: 0; }
-  #stage { flex: 1; position: relative; background: #04070d; min-width: 0; overflow: hidden; }
+  /* ---------- 画面：铺满视口，像播放器一样留黑边 ---------- */
+  #stage { position: absolute; inset: 0; background: #000; overflow: hidden; }
   #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  #hud { position: absolute; left: 10px; top: 10px; padding: 7px 10px; background: rgba(4, 9, 16, .68);
-    border: 1px solid rgba(60, 90, 130, .45); border-radius: 8px; font: 12px/1.55 Consolas, "SF Mono", Menlo, monospace;
-    color: #cfe3f7; pointer-events: none; white-space: pre; display: none; }
+  #cam { position: fixed; left: -8px; top: -8px; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
+
+  /* ---------- HUD（播放器“统计信息”式浮层） ---------- */
+  #hud { position: absolute; left: 12px; top: 76px; padding: 8px 10px;
+    background: rgba(0, 0, 0, .62); border: 1px solid var(--line); border-radius: 8px;
+    font: 11.5px/1.55 Consolas, "SF Mono", Menlo, monospace;
+    color: #e6e9ee; pointer-events: none; white-space: pre; display: none;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
   #hud b { color: #7ef2a8; font-weight: 600; }
-  #hud .dim { color: #7f96b3; }
+  #hud .dim { color: var(--muted); }
+
+  /* ---------- 空状态：中央大播放键 ---------- */
   #empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-    justify-content: center; gap: 10px; color: #6f86a3; text-align: center; padding: 20px; pointer-events: none; }
-  #empty h2 { margin: 0; font-size: 17px; font-weight: 500; color: #9fb4cf; }
-  #empty p { margin: 0; max-width: 560px; line-height: 1.7; font-size: 12.5px; }
-  #empty code { color: #8fd3ff; background: #0f1b2e; padding: 1px 6px; border-radius: 4px; }
+    justify-content: center; gap: 10px; color: var(--muted); text-align: center; padding: 24px; pointer-events: none; }
+  #btnBigCam { pointer-events: auto; width: 76px; height: 76px; border-radius: 50%; border: 0; padding: 0;
+    margin-bottom: 4px; display: flex; align-items: center; justify-content: center;
+    background: #f1f3f5; color: #0b0c0e; cursor: pointer;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, .55);
+    transition: transform .18s ease, background .18s ease; }
+  #btnBigCam:hover { background: #fff; transform: scale(1.06); }
+  #btnBigCam:active { transform: scale(.95); }
+  #btnBigCam svg { width: 32px; height: 32px; margin-left: 4px; }
+  #empty h2 { margin: 0; font-size: 16px; font-weight: 500; color: #c9cfd8; }
+  #empty p { margin: 0; max-width: 440px; line-height: 1.65; font-size: 12px; color: var(--dim); }
 
-  aside { width: 320px; flex: none; background: #0d1424; border-left: 1px solid #1d2b42;
-    overflow-y: auto; padding: 10px 12px 30px; scrollbar-width: thin; scrollbar-color: #2a3d5c transparent; }
-  aside h3 { margin: 4px 0 8px; font-size: 12px; font-weight: 600; color: #6f86a3; letter-spacing: 1px; }
-  .sec { border-bottom: 1px solid #172337; padding-bottom: 10px; margin-bottom: 10px; }
-  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; min-height: 24px; }
-  .row .k { flex: 0 0 92px; color: #9fb4cf; font-size: 12px; }
-  .row input[type=range] { flex: 1; min-width: 0; accent-color: #3ddc84; height: 18px; }
-  .row output { flex: 0 0 42px; text-align: right; font: 12px Consolas, monospace; color: #cfe3f7; }
-  .row select, .row input[type=number] { flex: 1; min-width: 0; cursor: pointer; }
-  .row .sep { color: #4b6284; }
-  .row input[type=checkbox] { accent-color: #3ddc84; width: 15px; height: 15px; cursor: pointer; }
-  .note { color: #647b99; font-size: 11px; line-height: 1.55; margin: 4px 0 0; }
-  .hidden { display: none !important; }
-
-  #drop { position: absolute; inset: 0; background: rgba(6, 16, 30, .86); border: 2px dashed #3ddc84;
+  #drop { position: absolute; inset: 0; background: rgba(4, 10, 7, .86); border: 2px dashed var(--accent);
     display: none; align-items: center; justify-content: center; font-size: 18px; color: #9bf7bf; z-index: 5; }
   #drop.show { display: flex; }
+
+  /* ---------- 顶部信息条（标题 + 状态，随控件淡出） ---------- */
+  #topInfo { position: absolute; z-index: 19; left: 0; right: 0; top: 0;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 30px;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 7px;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(0, 0, 0, .72), rgba(0, 0, 0, .34) 55%, rgba(0, 0, 0, 0));
+    transition: opacity .28s ease, transform .28s ease; }
+  #topInfo .title { font-weight: 600; font-size: 14px; letter-spacing: .2px; color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .6); max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #topInfo .title .t-short { display: none; }
+  #topInfo .title small { font-weight: 400; font-size: 11.5px; color: rgba(255, 255, 255, .62); margin-left: 8px; }
+  #statusChip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px;
+    padding: 3px 10px 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, .42);
+    border: 1px solid rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .78);
+    white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  #statusChip::before { content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: #8a929c; flex: none; }
+  #statusChip.on { color: #c9f7dc; }
+  #statusChip.on::before { background: var(--accent); box-shadow: 0 0 0 3px rgba(61, 220, 132, .22);
+    animation: pulse 1.8s ease infinite; }
+  #statusChip.err { color: #ffc4c4; }
+  #statusChip.err::before { background: #ff6464; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(61, 220, 132, 0); } }
+
+  /* ---------- 底部控制层（播放器式渐变遮罩 + 圆形图标按钮） ---------- */
+  #topbar { position: absolute; z-index: 20; left: 0; right: 0; bottom: 0;
+    display: flex; align-items: center; gap: 2px;
+    padding: 32px 12px calc(9px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(to top, rgba(0, 0, 0, .92) 0%, rgba(0, 0, 0, .6) 52%, rgba(0, 0, 0, 0) 100%);
+    transition: opacity .28s ease, transform .28s ease; }
+  .spacer { flex: 1 1 auto; min-width: 4px; }
+  .spacer { flex: 1 1 auto; min-width: 4px; }
+  .transport, .tools { display: flex; align-items: flex-start; gap: 2px; }
+  /* 图标 + 文字标签：圆形图标保留播放器观感，下方小字让手机端也能一眼认出 */
+  .tbtn { position: relative; display: inline-flex; flex-direction: column; align-items: center;
+    justify-content: flex-start; gap: 2px; width: 44px; padding: 3px 2px 2px;
+    border: 0; border-radius: 12px; background: transparent; color: #fff; opacity: .92;
+    transition: opacity .15s ease; }
+  .tbtn .ico { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+    border-radius: 50%; transition: background .15s ease, transform .15s ease, color .15s ease; }
+  .tbtn svg { width: 21px; height: 21px; display: block; }
+  .tbtn .cap { font-size: 10.5px; line-height: 1.15; color: rgba(255, 255, 255, .82);
+    white-space: nowrap; letter-spacing: .2px; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+  .tbtn:hover { opacity: 1; }
+  .tbtn:hover .ico { background: rgba(255, 255, 255, .14); }
+  .tbtn:active .ico { transform: scale(.9); }
+  .tbtn:disabled { opacity: .42; pointer-events: none; }
+  .tbtn.play .ico { background: #f1f3f5; color: #0b0c0e; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+  .tbtn.play:hover .ico { background: #fff; }
+  .tbtn.play .ic-restart { display: none; }
+  .tbtn.play.is-running .ico { background: rgba(255, 255, 255, .16); color: #fff; box-shadow: none;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .tbtn.play.is-running:hover .ico { background: rgba(255, 255, 255, .24); }
+  .tbtn.play.is-running .ic-play { display: none; }
+  .tbtn.play.is-running .ic-restart { display: block; }
+  .tbtn .ic-resume { display: none; }
+  .tbtn.is-paused .ico { color: var(--accent); }
+  .tbtn.is-paused .ic-pause { display: none; }
+  .tbtn.is-paused .ic-resume { display: block; }
+  #btnPanel[aria-expanded="true"] .ico { color: var(--accent); background: rgba(61, 220, 132, .14); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; }
+  /* PC 悬停提示气泡（播放器式） */
+  @media (hover: hover) and (min-width: 641px) {
+    .tbtn::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 10px); left: 50%;
+      transform: translateX(-50%) translateY(4px); padding: 4px 9px; border-radius: 6px;
+      background: rgba(14, 15, 18, .96); border: 1px solid var(--line); color: #fff;
+      font-size: 11px; white-space: nowrap; opacity: 0; pointer-events: none;
+      transition: opacity .15s ease, transform .15s ease; }
+    .tbtn:hover::after { opacity: 1; transform: translateX(-50%) translateY(0); }
+  }
+
+  /* ---------- 参数面板（播放器“设置”弹层） ---------- */
+  #panel { position: absolute; z-index: 22; top: 16px; right: 16px;
+    bottom: calc(var(--bar-h, 64px) + 16px); width: 336px;
+    display: flex; flex-direction: column;
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25); backdrop-filter: blur(20px) saturate(1.25);
+    border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .55);
+    overflow: hidden;
+    transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none;
+    transition: transform .3s cubic-bezier(.2, .8, .2, 1), opacity .22s ease; }
+  #panel.open { transform: translateX(0); opacity: 1; pointer-events: auto; }
+  .grip { display: none; width: 38px; height: 4px; border-radius: 2px;
+    background: rgba(255, 255, 255, .22); margin: 8px auto 0; flex: none; }
+  .panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px 16px; flex: none; }
+  .panel-head strong { font-size: 13px; font-weight: 600; color: #fff; letter-spacing: .3px; }
+  #btnReset { margin-left: auto; background: transparent; border: 1px solid var(--line2);
+    border-radius: 999px; padding: 3px 11px; font-size: 11.5px; color: var(--muted); }
+  #btnReset:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+  #btnPanelClose { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: var(--muted); font-size: 18px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center; }
+  #btnPanelClose:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+  .tabs { display: none; gap: 6px; padding: 2px 12px 8px; flex: none;
+    overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs .tab { flex: 1 0 auto; min-height: 32px; padding: 5px 10px; border: 0; border-radius: 999px;
+    background: rgba(255, 255, 255, .07); color: #c3c9d2; font-size: 12px; }
+  .tabs .tab.active { background: #f1f3f5; color: #0b0c0e; font-weight: 600; }
+  .panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 16px;
+    scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
+  #panel h3 { margin: 10px 0 8px; font-size: 11px; font-weight: 600; color: var(--dim); letter-spacing: 1.2px; }
+  .sec { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .sec:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 7px 0; min-height: 26px; }
+  .row .k { flex: 0 0 92px; color: var(--muted); font-size: 12px; }
+  .row input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); height: 18px; cursor: pointer; }
+  .row output { flex: 0 0 44px; text-align: right; font: 11.5px Consolas, monospace; color: #e8ebef; }
+  .row select { flex: 1; min-width: 0; }
+  .row input[type=number] { width: 60px; flex: 0 1 72px; text-align: center; }
+  .row .sep { color: var(--dim); }
+  .row input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+  .note { color: var(--dim); font-size: 11px; line-height: 1.55; margin: 6px 0 0; }
+  .hidden { display: none !important; }
+
+  /* ---------- 自动隐藏态：控件淡出，仅留画面与 HUD ---------- */
+  body.ui-hidden { cursor: none; }
+  body.ui-hidden #topbar { opacity: 0; transform: translateY(12px); pointer-events: none; }
+  body.ui-hidden #topInfo { opacity: 0; transform: translateY(-10px); }
+
+  /* ---------- 响应式 ---------- */
   @media (max-width: 900px) {
-    aside { width: 262px; }
-    .row .k { flex-basis: 78px; }
+    /* 手机参数面板：悬浮卡片式底部抽屉，坐在控制栏上方，上面仍留画面 */
+    #panel { top: auto; left: 8px; right: 8px; bottom: calc(var(--bar-h, 60px) + 6px); width: auto;
+      max-height: min(58vh, calc(100% - var(--bar-h, 60px) - 28px));
+      border-radius: 18px;
+      transform: translateY(calc(100% + var(--bar-h, 60px) + 24px)); }
+    #panel.open { transform: translateY(0); }
+    .grip { display: block; }
+    .tabs { display: flex; }
+    #panel .sec { display: none; }
+    #panel[data-tab="src"] .sec[data-pane="src"],
+    #panel[data-tab="det"] .sec[data-pane="det"],
+    #panel[data-tab="num"] .sec[data-pane="num"],
+    #panel[data-tab="view"] .sec[data-pane="view"] { display: block; }
+    .row { min-height: 34px; }
+    .row .k { flex-basis: 88px; }
+    .row input[type=range] { height: 26px; }
+    .row input[type=checkbox] { width: 20px; height: 20px; }
+    .row select, .row input[type=number] { padding: 7px 9px; font-size: 12.5px; }
+    .tabs .tab { min-height: 36px; }
+    #hud { font-size: 11px; }
+  }
+  @media (max-width: 640px) {
+    #topInfo { padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 24px; }
+    #topInfo .title { font-size: 13px; }
+    #topInfo .title small { display: none; }
+    #topInfo .title .t-full { display: none; }
+    #topInfo .title .t-short { display: inline; }
+    #topbar { padding: 26px 8px calc(7px + env(safe-area-inset-bottom, 0px)); }
+    .tbtn { width: 40px; }
+    .tbtn .ico { width: 36px; height: 36px; }
+    .tbtn .cap { font-size: 10px; }
+    .transport, .tools { gap: 0; }
+    #empty h2 { font-size: 15px; }
+    #empty p { font-size: 11.5px; }
+  }
+  @media (max-width: 360px) {
+    .tbtn { width: 36px; }
+    .tbtn .ico { width: 32px; height: 32px; }
+    .tbtn svg { width: 18px; height: 18px; }
+    .tbtn .cap { font-size: 9.5px; }
+    #topbar { padding-left: 6px; padding-right: 6px; }
+  }
+  /* 手机横屏：参数面板改为右侧卡片，画面左侧保留可见 */
+  @media (max-width: 900px) and (orientation: landscape) and (max-height: 520px) {
+    #panel { top: 8px; left: auto; right: 8px; bottom: calc(var(--bar-h, 54px) + 6px);
+      width: min(330px, 52vw); max-height: none; border-radius: 16px;
+      transform: translateX(calc(100% + 20px)); }
+    #panel.open { transform: translateX(0); }
+    #topInfo { padding: 8px 12px 18px; }
   }
 </style>
 </head>
 <body>
 
-<header>
-  <div class="title">V-STARS Coded Target 检测（编码块检测）<small>提点 + 模板解码</small></div>
+<div id="stage">
+  <canvas id="view"></canvas>
+  <div id="hud"></div>
+  <div id="empty">
+    <button id="btnBigCam" aria-label="启动相机" title="启动相机">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6L19 12z"/></svg>
+    </button>
+    <h2>相机未启动</h2>
+    <p>点击 ▶ 启动相机，也可「打开图片」或把图片拖进画面</p>
+  </div>
+  <div id="drop">松开鼠标载入图片</div>
+</div>
+
+<!-- 顶部信息条（标题 + 状态，随控件淡出） -->
+<div id="topInfo">
+  <div class="title"><span class="t-full">V-STARS Coded Target 检测（编码块检测）</span><span class="t-short">V-STARS 编码块检测</span><small>提点 + 模板解码</small></div>
   <span id="statusChip">未启动</span>
-  <div class="grow"></div>
-  <select id="camSelect" title="相机"><option value="">默认相机</option></select>
-  <select id="resSelect" title="请求采集分辨率">
-    <option value="1280x720">1280×720</option>
-    <option value="1920x1080" selected>1920×1080</option>
-    <option value="2560x1440">2560×1440</option>
-  </select>
-  <button id="btnCam" class="primary">启动相机</button>
-  <button id="btnStop" class="danger" disabled>停止</button>
-  <button id="btnImg">打开图片</button>
-  <input id="fileImg" type="file" accept="image/*" class="hidden">
-  <button id="btnPause" disabled>暂停检测</button>
-  <button id="btnSnap" title="同时保存原图和效果图（PNG，源分辨率）">截图</button>
-  <button id="btnCsv" title="导出当前编号表 CSV">导出CSV</button>
+</div>
+
+<!-- 底部悬浮控制层（播放器式控件） -->
+<header id="topbar">
+  <div class="transport">
+    <button id="btnCam" class="tbtn play" data-tip="启动相机" title="启动相机" aria-label="启动相机">
+      <span class="ico">
+        <svg class="ic-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6L19 12z"/></svg>
+        <svg class="ic-restart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/></svg>
+      </span>
+      <span class="cap">启动</span>
+    </button>
+    <button id="btnStop" class="tbtn" disabled data-tip="停止" title="停止" aria-label="停止">
+      <span class="ico">
+        <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>
+      </span>
+      <span class="cap">停止</span>
+    </button>
+  </div>
+  <div class="spacer"></div>
+  <div class="tools">
+    <button id="btnPause" class="tbtn" disabled data-tip="停止检测算法（保留实时画面）" title="停止检测算法（保留实时画面）" aria-label="停止检测算法（保留实时画面）">
+      <span class="ico">
+        <svg class="ic-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="4" height="14" rx="1.2"/><rect x="13" y="5" width="4" height="14" rx="1.2"/></svg>
+        <svg class="ic-resume" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6L19 12z"/></svg>
+      </span>
+      <span class="cap">停算法</span>
+    </button>
+    <button id="btnImg" class="tbtn" data-tip="打开图片" title="打开图片" aria-label="打开图片">
+      <span class="ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>
+      </span>
+      <span class="cap">图片</span>
+    </button>
+    <input id="fileImg" type="file" accept="image/*" class="hidden">
+    <button id="btnSnap" class="tbtn" data-tip="截图（原图 + 效果图）" title="截图（原图 + 效果图）" aria-label="截图">
+      <span class="ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.2"/></svg>
+      </span>
+      <span class="cap">截图</span>
+    </button>
+    <button id="btnCsv" class="tbtn" data-tip="导出编号 CSV" title="导出编号 CSV" aria-label="导出编号 CSV">
+      <span class="ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7.5 11.5L12 16l4.5-4.5"/><path d="M5 20h14"/></svg>
+      </span>
+      <span class="cap">导出</span>
+    </button>
+    <button id="btnPanel" class="tbtn" aria-expanded="false" data-tip="检测参数" title="检测参数" aria-label="检测参数">
+      <span class="ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10"/><path d="M18 7h2"/><circle cx="16" cy="7" r="2"/><path d="M4 17h4"/><path d="M12 17h8"/><circle cx="10" cy="17" r="2"/></svg>
+      </span>
+      <span class="cap">参数</span>
+    </button>
+  </div>
 </header>
 
-<main>
-  <div id="stage">
-    <canvas id="view"></canvas>
-    <div id="hud"></div>
-    <div id="empty">
-      <h2>相机未启动</h2>
+<!-- 悬浮参数面板（播放器设置弹层） -->
+<aside id="panel" data-tab="det">
+  <div class="grip"></div>
+  <div class="panel-head">
+    <strong>检测参数</strong>
+    <button id="btnReset" title="全部参数恢复默认值">复位</button>
+    <button id="btnPanelClose" title="收起面板" aria-label="收起面板">×</button>
+  </div>
+  <div class="tabs">
+    <button class="tab" data-tab="src">相机</button>
+    <button class="tab active" data-tab="det">提点</button>
+    <button class="tab" data-tab="num">编号</button>
+    <button class="tab" data-tab="view">显示</button>
+  </div>
+  <div class="panel-body">
+  <div class="sec" data-pane="src">
+    <h3>输入源</h3>
+    <div class="row"><span class="k">相机</span>
+      <select id="camSelect" title="相机"><option value="">默认相机</option></select>
     </div>
-    <div id="drop">松开鼠标载入图片</div>
+    <div class="row"><span class="k">采集分辨率</span>
+      <select id="resSelect" title="请求采集分辨率">
+        <option value="1280x720">1280×720</option>
+        <option value="1920x1080" selected>1920×1080</option>
+        <option value="2560x1440">2560×1440</option>
+      </select>
+    </div>
+    <p class="note">切换相机立即生效；改分辨率后点控制栏的 ↻ 重启相机生效。</p>
   </div>
 
-  <aside id="panel">
-    <div class="sec">
-      <h3>提点（blob 亮斑）</h3>
-      <div class="row"><span class="k">处理宽度</span>
-        <select id="procWidth">
-          <option value="640">640</option>
-          <option value="960">960</option>
-          <option value="1280" selected>1280</option>
-          <option value="1600">1600</option>
-          <option value="1920">1920</option>
-          <option value="0">原始</option>
-        </select>
-      </div>
-      <div class="row"><span class="k">检测帧率上限</span>
-        <select id="fpsCap">
-          <option value="10">10 fps</option>
-          <option value="15">15 fps</option>
-          <option value="20">20 fps</option>
-          <option value="30" selected>30 fps</option>
-          <option value="60">60 fps</option>
-          <option value="0">不限</option>
-        </select>
-      </div>
-      <div class="row"><span class="k">阈值</span>
-        <select id="thrMode">
-          <option value="otsu" selected>Otsu 自动</option>
-          <option value="manual">手动</option>
-        </select>
-      </div>
-      <div class="row" id="rowThrOffset"><span class="k">阈值偏移</span>
-        <input id="thrOffset" type="range" min="-40" max="40" step="1" value="0"><output id="o_thrOffset">0</output>
-      </div>
-      <div class="row hidden" id="rowManualThr"><span class="k">手动阈值</span>
-        <input id="manualThr" type="range" min="1" max="254" step="1" value="128"><output id="o_manualThr">128</output>
-      </div>
-      <div class="row"><span class="k">斑点最小</span>
-        <input id="sizeMin" type="range" min="1" max="12" step="1" value="2"><output id="o_sizeMin">2</output>
-      </div>
-      <div class="row"><span class="k">斑点最大</span>
-        <input id="sizeMax" type="range" min="6" max="60" step="1" value="20"><output id="o_sizeMax">20</output>
-      </div>
-      <div class="row"><span class="k">长宽比 ≥</span>
-        <input id="aspectMin" type="range" min="0.10" max="1.00" step="0.05" value="0.30"><output id="o_aspectMin">0.30</output>
-      </div>
-      <div class="row"><span class="k">黑白比</span>
-        <input id="bwMin" type="number" step="0.05" min="0" max="1" value="0.35"><span class="sep">~</span>
-        <input id="bwMax" type="number" step="0.05" min="0" max="1" value="1.00">
-      </div>
-      <div class="row"><span class="k">峰值 ≥</span>
-        <input id="peakMin" type="number" min="0" max="255" step="1" value="20">
-      </div>
-      <div class="row"><span class="k">过曝过滤</span>
-        <input id="overexp" type="checkbox" checked>
-        <input id="satLimit" type="range" min="5" max="100" step="1" value="40"><output id="o_satLimit">40%</output>
-      </div>
+  <div class="sec" data-pane="det">
+    <h3>提点（blob 亮斑）</h3>
+    <div class="row"><span class="k">处理宽度</span>
+      <select id="procWidth">
+        <option value="640">640</option>
+        <option value="960">960</option>
+        <option value="1280" selected>1280</option>
+        <option value="1600">1600</option>
+        <option value="1920">1920</option>
+        <option value="0">原始</option>
+      </select>
     </div>
+    <div class="row"><span class="k">检测帧率上限</span>
+      <select id="fpsCap">
+        <option value="10">10 fps</option>
+        <option value="15">15 fps</option>
+        <option value="20">20 fps</option>
+        <option value="30" selected>30 fps</option>
+        <option value="60">60 fps</option>
+        <option value="0">不限</option>
+      </select>
+    </div>
+    <div class="row"><span class="k">阈值</span>
+      <select id="thrMode">
+        <option value="otsu" selected>Otsu 自动</option>
+        <option value="manual">手动</option>
+      </select>
+    </div>
+    <div class="row" id="rowThrOffset"><span class="k">阈值偏移</span>
+      <input id="thrOffset" type="range" min="-40" max="40" step="1" value="0"><output id="o_thrOffset">0</output>
+    </div>
+    <div class="row hidden" id="rowManualThr"><span class="k">手动阈值</span>
+      <input id="manualThr" type="range" min="1" max="254" step="1" value="128"><output id="o_manualThr">128</output>
+    </div>
+    <div class="row"><span class="k">斑点最小</span>
+      <input id="sizeMin" type="range" min="1" max="12" step="1" value="2"><output id="o_sizeMin">2</output>
+    </div>
+    <div class="row"><span class="k">斑点最大</span>
+      <input id="sizeMax" type="range" min="6" max="60" step="1" value="20"><output id="o_sizeMax">20</output>
+    </div>
+    <div class="row"><span class="k">长宽比 ≥</span>
+      <input id="aspectMin" type="range" min="0.10" max="1.00" step="0.05" value="0.30"><output id="o_aspectMin">0.30</output>
+    </div>
+    <div class="row"><span class="k">黑白比</span>
+      <input id="bwMin" type="number" step="0.05" min="0" max="1" value="0.35"><span class="sep">~</span>
+      <input id="bwMax" type="number" step="0.05" min="0" max="1" value="1.00">
+    </div>
+    <div class="row"><span class="k">峰值 ≥</span>
+      <input id="peakMin" type="number" min="0" max="255" step="1" value="20">
+    </div>
+    <div class="row"><span class="k">过曝过滤</span>
+      <input id="overexp" type="checkbox" checked>
+      <input id="satLimit" type="range" min="5" max="100" step="1" value="40"><output id="o_satLimit">40%</output>
+    </div>
+  </div>
 
-    <div class="sec">
-      <h3>编号（模板解码）</h3>
-      <div class="row"><span class="k">启用编号</span><input id="doNumber" type="checkbox" checked></div>
-      <div class="row"><span class="k">手性约定</span>
-        <select id="hand">
-          <option value="-1" selected>默认 det&lt;0</option>
-          <option value="1">反转 det&gt;0</option>
-        </select>
-      </div>
-      <div class="row"><span class="k">簇最小/最大</span>
-        <input id="minCluster" type="number" min="4" max="20" step="1" value="8">
-        <span class="sep">/</span>
-        <input id="maxCluster" type="number" min="8" max="60" step="1" value="15">
-      </div>
-      <div class="row"><span class="k">匹配容差 px</span>
-        <input id="tol" type="range" min="0.8" max="5" step="0.1" value="2.5"><output id="o_tol">2.5</output>
-      </div>
-      <div class="row"><span class="k">RMS 上限 px</span>
-        <input id="rmsLimit" type="range" min="0.05" max="1.00" step="0.01" value="0.15"><output id="o_rmsLimit">0.15</output>
-      </div>
-      <div class="row"><span class="k">最多编号块</span>
-        <input id="maxTargets" type="number" min="1" max="60" step="1" value="20">
-      </div>
-      <p class="note">处理像素：参数里的 px 都按「处理宽度」缩放后的帧计算，不是原始采集像素。</p>
+  <div class="sec" data-pane="num">
+    <h3>编号（模板解码）</h3>
+    <div class="row"><span class="k">启用编号</span><input id="doNumber" type="checkbox" checked></div>
+    <div class="row"><span class="k">手性约定</span>
+      <select id="hand">
+        <option value="-1" selected>默认 det&lt;0</option>
+        <option value="1">反转 det&gt;0</option>
+      </select>
     </div>
+    <div class="row"><span class="k">簇最小/最大</span>
+      <input id="minCluster" type="number" min="4" max="20" step="1" value="8">
+      <span class="sep">/</span>
+      <input id="maxCluster" type="number" min="8" max="60" step="1" value="15">
+    </div>
+    <div class="row"><span class="k">匹配容差 px</span>
+      <input id="tol" type="range" min="0.8" max="5" step="0.1" value="2.5"><output id="o_tol">2.5</output>
+    </div>
+    <div class="row"><span class="k">RMS 上限 px</span>
+      <input id="rmsLimit" type="range" min="0.05" max="1.00" step="0.01" value="0.15"><output id="o_rmsLimit">0.15</output>
+    </div>
+    <div class="row"><span class="k">最多编号块</span>
+      <input id="maxTargets" type="number" min="1" max="60" step="1" value="20">
+    </div>
+    <p class="note">处理像素：参数里的 px 都按「处理宽度」缩放后的帧计算，不是原始采集像素。</p>
+  </div>
 
-    <div class="sec">
-      <h3>显示</h3>
-      <div class="row"><span class="k">显示提点</span><input id="showPts" type="checkbox" checked></div>
-      <div class="row"><span class="k">显示编号框</span><input id="showBox" type="checkbox" checked></div>
-      <div class="row"><span class="k">槽位 / RMS</span><input id="showSub" type="checkbox" checked></div>
-      <div class="row"><span class="k">NG 簇</span><input id="showNG" type="checkbox" checked></div>
-      <div class="row"><span class="k">HUD</span><input id="showHud" type="checkbox" checked></div>
-    </div>
-  </aside>
-</main>
+  <div class="sec" data-pane="view">
+    <h3>显示</h3>
+    <div class="row"><span class="k">显示提点</span><input id="showPts" type="checkbox" checked></div>
+    <div class="row"><span class="k">显示编号框</span><input id="showBox" type="checkbox" checked></div>
+    <div class="row"><span class="k">槽位 / RMS</span><input id="showSub" type="checkbox" checked></div>
+    <div class="row"><span class="k">NG 簇</span><input id="showNG" type="checkbox" checked></div>
+    <div class="row"><span class="k">HUD</span><input id="showHud" type="checkbox" checked></div>
+  </div>
+  </div>
+</aside>
 
 <video id="cam" playsinline muted autoplay></video>
 
@@ -201,6 +443,13 @@
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
+  function setLabel(btn, text, cap) {
+    btn.title = text;
+    btn.setAttribute('aria-label', text);
+    btn.setAttribute('data-tip', text);
+    var c = btn.querySelector('.cap');
+    if (c) c.textContent = cap || text; else btn.textContent = text;
+  }
   var DEFAULTS = {
     procWidth: 1280, fpsCap: 30, thrMode: 'otsu', thrOffset: 0, manualThr: 128,
     sizeMin: 2, sizeMax: 20, aspectMin: 0.30, bwMin: 0.35, bwMax: 1.00, peakMin: 20,
@@ -425,9 +674,14 @@
   }
 
   // ---------------- 状态 ----------------
+  var lastStatusText = '未启动', lastStatusCls = '';
+  function applyStatus() {
+    statusChip.textContent = lastStatusText;
+    statusChip.className = lastStatusCls;
+  }
   function setStatus(text, cls) {
-    statusChip.textContent = text;
-    statusChip.className = cls || '';
+    lastStatusText = text; lastStatusCls = cls || '';
+    applyStatus();
   }
   function sourceReady() { return !!(source && srcW > 0 && srcH > 0); }
 
@@ -479,8 +733,9 @@
     source = video;
     running = true; detectOn = true;
     pending = false; lastResult = null;
-    $('btnStop').disabled = false; $('btnPause').disabled = false; $('btnPause').textContent = '暂停检测';
-    $('btnCam').textContent = '重新启动';
+    $('btnStop').disabled = false; $('btnPause').disabled = false;
+    setLabel($('btnPause'), '停止检测算法（保留实时画面）', '停算法'); $('btnPause').classList.remove('is-paused');
+    setLabel($('btnCam'), '重新启动', '重启'); $('btnCam').classList.add('is-running');
     $('empty').style.display = 'none';
     setStatus('相机运行中 ' + srcW + '×' + srcH, 'on');
     refreshDevices();
@@ -493,7 +748,8 @@
     video.srcObject = null;
     source = null; srcW = srcH = 0; lastResult = null; pending = false;
     $('btnStop').disabled = true; $('btnPause').disabled = true;
-    $('btnCam').textContent = '启动相机';
+    $('btnPause').classList.remove('is-paused');
+    setLabel($('btnCam'), '启动相机', '启动'); $('btnCam').classList.remove('is-running');
     if (!silent) {
       $('empty').style.display = 'flex';
       setStatus('已停止');
@@ -506,8 +762,9 @@
     source = img; sourceIsImage = true; srcW = img.naturalWidth; srcH = img.naturalHeight;
     lastResult = null; pending = false; reprocessNeeded = false;
     $('empty').style.display = 'none';
-    $('btnStop').disabled = false; $('btnPause').disabled = false; $('btnPause').textContent = '暂停检测';
-    $('btnCam').textContent = '启动相机';
+    $('btnStop').disabled = false; $('btnPause').disabled = false;
+    setLabel($('btnPause'), '停止检测算法（保留实时画面）', '停算法'); $('btnPause').classList.remove('is-paused');
+    setLabel($('btnCam'), '启动相机', '启动'); $('btnCam').classList.remove('is-running');
     setStatus('图片 ' + srcW + '×' + srcH, 'on');
     running = true; detectOn = true;
     sendFrame();
@@ -726,7 +983,7 @@
 
     resizeView();
     var cw = view.width, ch = view.height;
-    vctx.fillStyle = '#04070d';
+    vctx.fillStyle = '#000';
     vctx.fillRect(0, 0, cw, ch);
     if (sourceReady()) {
       var fit = fitRect(srcW, srcH, cw, ch);
@@ -748,6 +1005,7 @@
       lastHudUpdate = now;
       drawHud();
       if (sourceReady() && lastResult) updateHud();
+      else if (sourceReady() && !detectOn && P.showHud) { hudEl.style.display = 'block'; hudEl.textContent = '检测算法已停止（实时画面保留）'; }
     }
   }
 
@@ -815,6 +1073,7 @@
   panel.addEventListener('change', onPanelInput);
 
   $('btnCam').addEventListener('click', startCamera);
+  $('btnBigCam').addEventListener('click', startCamera);
   $('btnStop').addEventListener('click', function () { stopCamera(false); });
   $('camSelect').addEventListener('change', function () { if (stream) startCamera(); });
   $('btnImg').addEventListener('click', function () { $('fileImg').click(); });
@@ -826,7 +1085,14 @@
   $('btnPause').addEventListener('click', function () {
     detectOn = !detectOn;
     if (!detectOn) lastResult = null;
-    $('btnPause').textContent = detectOn ? '暂停检测' : '继续检测';
+    setLabel($('btnPause'), detectOn ? '停止检测算法（保留实时画面）' : '继续检测算法', detectOn ? '停算法' : '继续');
+    $('btnPause').classList.toggle('is-paused', !detectOn);
+    if (detectOn) {
+      applyStatus();
+    } else {
+      statusChip.textContent = '算法已停止（画面仍实时）· 点「继续」恢复';
+      statusChip.className = '';
+    }
   });
   $('btnSnap').addEventListener('click', snapshot);
   $('btnCsv').addEventListener('click', exportCsv);
@@ -841,6 +1107,90 @@
     var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (f) loadImageFile(f);
   });
+
+  // ---------------- 悬浮控件：唤出 / 静止 3 秒自动隐藏（播放器式） ----------------
+  var UI_IDLE_MS = 3000;
+  var uiTimer = null, hoverLocked = false, panelOpen = false;
+  var topbar = $('topbar');
+
+  function scheduleHide() {
+    clearTimeout(uiTimer);
+    // 参数面板展开、或鼠标停在控件上时，不自动隐藏，避免调参/下拉过程中控件消失
+    if (hoverLocked || panelOpen) return;
+    uiTimer = setTimeout(function () { document.body.classList.add('ui-hidden'); }, UI_IDLE_MS);
+  }
+  function revealControls() {
+    document.body.classList.remove('ui-hidden');
+    scheduleHide();
+  }
+  function setPanel(open) {
+    panelOpen = open;
+    panel.classList.toggle('open', open);
+    $('btnPanel').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) revealControls();
+    scheduleHide();
+  }
+  $('btnPanel').addEventListener('click', function () { setPanel(!panelOpen); });
+  $('btnPanelClose').addEventListener('click', function () { setPanel(false); });
+
+  // 点击画面：已显示控件时立即收起，隐藏时唤出；面板打开时先收起面板（播放器交互）
+  var tapX = 0, tapY = 0, tapHidden = false;
+  stage.addEventListener('pointerdown', function (e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    tapX = e.clientX; tapY = e.clientY;
+    tapHidden = document.body.classList.contains('ui-hidden');
+  });
+  stage.addEventListener('pointerup', function (e) {
+    var t = e.target;
+    if (t && t.closest && t.closest('button, select, input, #topbar, #panel, #topInfo')) return;
+    if (Math.abs(e.clientX - tapX) > 8 || Math.abs(e.clientY - tapY) > 8) return;
+    if (panelOpen) { setPanel(false); return; }
+    if (tapHidden) { revealControls(); return; }
+    clearTimeout(uiTimer);
+    document.body.classList.add('ui-hidden');
+  });
+
+  // 任何指针移动 / 触摸 / 键盘操作都唤出控件并重新计时
+  ['pointermove', 'pointerdown', 'touchstart', 'keydown'].forEach(function (evt) {
+    document.addEventListener(evt, revealControls, { passive: true });
+  });
+  panel.addEventListener('input', scheduleHide);
+  panel.addEventListener('change', scheduleHide);
+  // 有真实鼠标悬停能力时，鼠标位于控件区域内不自动隐藏
+  if (window.matchMedia && matchMedia('(hover: hover)').matches) {
+    [topbar, panel].forEach(function (el) {
+      el.addEventListener('mouseenter', function () { hoverLocked = true; revealControls(); });
+      el.addEventListener('mouseleave', function () { hoverLocked = false; scheduleHide(); });
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && panelOpen) setPanel(false);
+  });
+
+  // ---------------- 参数面板：分段切换（仅窄屏可见） + 一键复位 ----------------
+  var tabBtns = document.querySelectorAll('#panel .tab');
+  function setTab(name) {
+    panel.dataset.tab = name;
+    for (var i = 0; i < tabBtns.length; i++) {
+      tabBtns[i].classList.toggle('active', tabBtns[i].getAttribute('data-tab') === name);
+    }
+  }
+  for (var _ti = 0; _ti < tabBtns.length; _ti++) {
+    tabBtns[_ti].addEventListener('click', function () { setTab(this.getAttribute('data-tab')); });
+  }
+  $('btnReset').addEventListener('click', function () {
+    applyParamsToUI(Object.assign({}, DEFAULTS));
+    if (sourceIsImage) reprocessNeeded = true;
+  });
+
+  // 底部控制栏高度随屏宽变化，量出实际高度供参数面板定位（扣除顶部渐变留白）
+  function measureBar() {
+    document.documentElement.style.setProperty('--bar-h', Math.max(48, topbar.offsetHeight - 28) + 'px');
+  }
+  window.addEventListener('resize', measureBar);
+  window.addEventListener('load', measureBar);
+  measureBar();
+  revealControls(); // 首屏显示，3 秒后自动隐藏
 
   // ---------------- 启动 ----------------
   // 直接使用默认参数，不再从 localStorage 恢复（避免旧预设参数残留污染默认值）
