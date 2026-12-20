@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V-STARS Coded Target 检测（编码块检测）</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0a0f1a; color: #dbe5f0;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; font-size: 13px; }
+
+  header { height: 48px; flex: none; display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; background: #0e1626; border-bottom: 1px solid #1d2b42; }
+  header .title { font-weight: 700; font-size: 15px; letter-spacing: .3px; white-space: nowrap; }
+  header .title small { font-weight: 400; color: #6f86a3; font-size: 11px; margin-left: 6px; }
+  header .grow { flex: 1; }
+  button, select, input[type=number] { background: #16233a; color: #dbe5f0; border: 1px solid #2a3d5c;
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; font-family: inherit; cursor: pointer; }
+  button:hover { background: #1d2f4d; border-color: #3b557e; }
+  button.primary { background: #14532d; border-color: #1f7a44; color: #b9f6ca; }
+  button.primary:hover { background: #166534; }
+  button.danger { background: #4a1d1d; border-color: #7a2b2b; color: #ffb4b4; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  select { padding: 4px 6px; }
+
+  #cam { position: fixed; left: -8px; top: -8px; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
+  #statusChip { font-size: 12px; padding: 3px 10px; border-radius: 20px; background: #16233a;
+    border: 1px solid #2a3d5c; color: #8fa6c4; white-space: nowrap; }
+  #statusChip.on { color: #7ef2a8; border-color: #1f7a44; background: #0f2c1d; }
+  #statusChip.err { color: #ff9b9b; border-color: #7a2b2b; background: #331616; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #stage { flex: 1; position: relative; background: #04070d; min-width: 0; overflow: hidden; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: absolute; left: 10px; top: 10px; padding: 7px 10px; background: rgba(4, 9, 16, .68);
+    border: 1px solid rgba(60, 90, 130, .45); border-radius: 8px; font: 12px/1.55 Consolas, "SF Mono", Menlo, monospace;
+    color: #cfe3f7; pointer-events: none; white-space: pre; display: none; }
+  #hud b { color: #7ef2a8; font-weight: 600; }
+  #hud .dim { color: #7f96b3; }
+  #empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 10px; color: #6f86a3; text-align: center; padding: 20px; pointer-events: none; }
+  #empty h2 { margin: 0; font-size: 17px; font-weight: 500; color: #9fb4cf; }
+  #empty p { margin: 0; max-width: 560px; line-height: 1.7; font-size: 12.5px; }
+  #empty code { color: #8fd3ff; background: #0f1b2e; padding: 1px 6px; border-radius: 4px; }
+
+  aside { width: 320px; flex: none; background: #0d1424; border-left: 1px solid #1d2b42;
+    overflow-y: auto; padding: 10px 12px 30px; scrollbar-width: thin; scrollbar-color: #2a3d5c transparent; }
+  aside h3 { margin: 4px 0 8px; font-size: 12px; font-weight: 600; color: #6f86a3; letter-spacing: 1px; }
+  .sec { border-bottom: 1px solid #172337; padding-bottom: 10px; margin-bottom: 10px; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; min-height: 24px; }
+  .row .k { flex: 0 0 92px; color: #9fb4cf; font-size: 12px; }
+  .row input[type=range] { flex: 1; min-width: 0; accent-color: #3ddc84; height: 18px; }
+  .row output { flex: 0 0 42px; text-align: right; font: 12px Consolas, monospace; color: #cfe3f7; }
+  .row select, .row input[type=number] { flex: 1; min-width: 0; cursor: pointer; }
+  .row .sep { color: #4b6284; }
+  .row input[type=checkbox] { accent-color: #3ddc84; width: 15px; height: 15px; cursor: pointer; }
+  .note { color: #647b99; font-size: 11px; line-height: 1.55; margin: 4px 0 0; }
+  .hidden { display: none !important; }
+
+  #drop { position: absolute; inset: 0; background: rgba(6, 16, 30, .86); border: 2px dashed #3ddc84;
+    display: none; align-items: center; justify-content: center; font-size: 18px; color: #9bf7bf; z-index: 5; }
+  #drop.show { display: flex; }
+  @media (max-width: 900px) {
+    aside { width: 262px; }
+    .row .k { flex-basis: 78px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title">V-STARS Coded Target 检测（编码块检测）<small>提点 + 模板解码</small></div>
+  <span id="statusChip">未启动</span>
+  <div class="grow"></div>
+  <select id="camSelect" title="相机"><option value="">默认相机</option></select>
+  <select id="resSelect" title="请求采集分辨率">
+    <option value="1280x720">1280×720</option>
+    <option value="1920x1080" selected>1920×1080</option>
+    <option value="2560x1440">2560×1440</option>
+  </select>
+  <button id="btnCam" class="primary">启动相机</button>
+  <button id="btnStop" class="danger" disabled>停止</button>
+  <button id="btnImg">打开图片</button>
+  <input id="fileImg" type="file" accept="image/*" class="hidden">
+  <button id="btnPause" disabled>暂停检测</button>
+  <button id="btnSnap" title="同时保存原图和效果图（PNG，源分辨率）">截图</button>
+  <button id="btnCsv" title="导出当前编号表 CSV">导出CSV</button>
+</header>
+
+<main>
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="hud"></div>
+    <div id="empty">
+      <h2>相机未启动</h2>
+    </div>
+    <div id="drop">松开鼠标载入图片</div>
+  </div>
+
+  <aside id="panel">
+    <div class="sec">
+      <h3>提点（blob 亮斑）</h3>
+      <div class="row"><span class="k">处理宽度</span>
+        <select id="procWidth">
+          <option value="640">640</option>
+          <option value="960">960</option>
+          <option value="1280" selected>1280</option>
+          <option value="1600">1600</option>
+          <option value="1920">1920</option>
+          <option value="0">原始</option>
+        </select>
+      </div>
+      <div class="row"><span class="k">检测帧率上限</span>
+        <select id="fpsCap">
+          <option value="10">10 fps</option>
+          <option value="15">15 fps</option>
+          <option value="20">20 fps</option>
+          <option value="30" selected>30 fps</option>
+          <option value="60">60 fps</option>
+          <option value="0">不限</option>
+        </select>
+      </div>
+      <div class="row"><span class="k">阈值</span>
+        <select id="thrMode">
+          <option value="otsu" selected>Otsu 自动</option>
+          <option value="manual">手动</option>
+        </select>
+      </div>
+      <div class="row" id="rowThrOffset"><span class="k">阈值偏移</span>
+        <input id="thrOffset" type="range" min="-40" max="40" step="1" value="0"><output id="o_thrOffset">0</output>
+      </div>
+      <div class="row hidden" id="rowManualThr"><span class="k">手动阈值</span>
+        <input id="manualThr" type="range" min="1" max="254" step="1" value="128"><output id="o_manualThr">128</output>
+      </div>
+      <div class="row"><span class="k">斑点最小</span>
+        <input id="sizeMin" type="range" min="1" max="12" step="1" value="2"><output id="o_sizeMin">2</output>
+      </div>
+      <div class="row"><span class="k">斑点最大</span>
+        <input id="sizeMax" type="range" min="6" max="60" step="1" value="20"><output id="o_sizeMax">20</output>
+      </div>
+      <div class="row"><span class="k">长宽比 ≥</span>
+        <input id="aspectMin" type="range" min="0.10" max="1.00" step="0.05" value="0.30"><output id="o_aspectMin">0.30</output>
+      </div>
+      <div class="row"><span class="k">黑白比</span>
+        <input id="bwMin" type="number" step="0.05" min="0" max="1" value="0.35"><span class="sep">~</span>
+        <input id="bwMax" type="number" step="0.05" min="0" max="1" value="1.00">
+      </div>
+      <div class="row"><span class="k">峰值 ≥</span>
+        <input id="peakMin" type="number" min="0" max="255" step="1" value="20">
+      </div>
+      <div class="row"><span class="k">过曝过滤</span>
+        <input id="overexp" type="checkbox" checked>
+        <input id="satLimit" type="range" min="5" max="100" step="1" value="40"><output id="o_satLimit">40%</output>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>编号（模板解码）</h3>
+      <div class="row"><span class="k">启用编号</span><input id="doNumber" type="checkbox" checked></div>
+      <div class="row"><span class="k">手性约定</span>
+        <select id="hand">
+          <option value="-1" selected>默认 det&lt;0</option>
+          <option value="1">反转 det&gt;0</option>
+        </select>
+      </div>
+      <div class="row"><span class="k">簇最小/最大</span>
+        <input id="minCluster" type="number" min="4" max="20" step="1" value="8">
+        <span class="sep">/</span>
+        <input id="maxCluster" type="number" min="8" max="60" step="1" value="15">
+      </div>
+      <div class="row"><span class="k">匹配容差 px</span>
+        <input id="tol" type="range" min="0.8" max="5" step="0.1" value="2.5"><output id="o_tol">2.5</output>
+      </div>
+      <div class="row"><span class="k">RMS 上限 px</span>
+        <input id="rmsLimit" type="range" min="0.05" max="1.00" step="0.01" value="0.15"><output id="o_rmsLimit">0.15</output>
+      </div>
+      <div class="row"><span class="k">最多编号块</span>
+        <input id="maxTargets" type="number" min="1" max="60" step="1" value="20">
+      </div>
+      <p class="note">处理像素：参数里的 px 都按「处理宽度」缩放后的帧计算，不是原始采集像素。</p>
+    </div>
+
+    <div class="sec">
+      <h3>显示</h3>
+      <div class="row"><span class="k">显示提点</span><input id="showPts" type="checkbox" checked></div>
+      <div class="row"><span class="k">显示编号框</span><input id="showBox" type="checkbox" checked></div>
+      <div class="row"><span class="k">槽位 / RMS</span><input id="showSub" type="checkbox" checked></div>
+      <div class="row"><span class="k">NG 簇</span><input id="showNG" type="checkbox" checked></div>
+      <div class="row"><span class="k">HUD</span><input id="showHud" type="checkbox" checked></div>
+    </div>
+  </aside>
+</main>
+
+<video id="cam" playsinline muted autoplay></video>
+
+<!-- ================= 页面逻辑（算法核心在混淆后的 Worker 脚本 core.js） ================= -->
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var DEFAULTS = {
+    procWidth: 1280, fpsCap: 30, thrMode: 'otsu', thrOffset: 0, manualThr: 128,
+    sizeMin: 2, sizeMax: 20, aspectMin: 0.30, bwMin: 0.35, bwMax: 1.00, peakMin: 20,
+    overexp: true, satLimit: 40,
+    doNumber: true, hand: -1, minCluster: 8, maxCluster: 15, tol: 2.5, rmsLimit: 0.15, maxTargets: 20,
+    showPts: true, showBox: true, showSub: true, showNG: true, showHud: true
+  };
+  var P = {};
+
+  // ---------------- DOM ----------------
+  var video = $('cam'), view = $('view'), vctx = view.getContext('2d');
+  var hudEl = $('hud'), statusChip = $('statusChip');
+  var worker = null;
+  var workCanvas = document.createElement('canvas');
+  var wctx = workCanvas.getContext('2d', { willReadFrequently: true });
+
+  var source = null;          // video 元素或 Image
+  var sourceIsImage = false;
+  var srcW = 0, srcH = 0;
+  var stream = null;
+  var pending = false, seq = 0, lastSentSeq = 0;
+  var lastResult = null;
+  var reprocessNeeded = false;
+  var detectOn = true;
+  var running = false;
+
+  var stats = {
+    detFps: 0, lastResTime: 0, lastSubmit: 0, resCount: 0, renderFps: 0, lastTick: 0,
+    detMs: 0, numMs: 0, thr: 0, bufW: 0, bufH: 0
+  };
+
+  // ---------------- 参数读取 / 写回 ----------------
+  function fmt(v, d) { return Number(v).toFixed(d === undefined ? 0 : d); }
+
+  function readParams() {
+    P.procWidth = parseInt($('procWidth').value, 10);
+    P.fpsCap = parseInt($('fpsCap').value, 10);
+    P.thrMode = $('thrMode').value;
+    P.thrOffset = parseInt($('thrOffset').value, 10);
+    P.manualThr = parseInt($('manualThr').value, 10);
+    P.sizeMin = parseInt($('sizeMin').value, 10);
+    P.sizeMax = parseInt($('sizeMax').value, 10);
+    if (P.sizeMax < P.sizeMin) P.sizeMax = P.sizeMin + 1;
+    P.aspectMin = parseFloat($('aspectMin').value);
+    P.bwMin = parseFloat($('bwMin').value) || 0;
+    P.bwMax = parseFloat($('bwMax').value) || 1;
+    P.peakMin = parseInt($('peakMin').value, 10) || 0;
+    P.overexp = $('overexp').checked;
+    P.satLimit = parseInt($('satLimit').value, 10);
+    P.doNumber = $('doNumber').checked;
+    P.hand = parseFloat($('hand').value);
+    P.minCluster = parseInt($('minCluster').value, 10) || 8;
+    P.maxCluster = parseInt($('maxCluster').value, 10) || 15;
+    P.tol = parseFloat($('tol').value);
+    P.rmsLimit = parseFloat($('rmsLimit').value);
+    P.maxTargets = parseInt($('maxTargets').value, 10) || 20;
+    P.showPts = $('showPts').checked;
+    P.showBox = $('showBox').checked;
+    P.showSub = $('showSub').checked;
+    P.showNG = $('showNG').checked;
+    P.showHud = $('showHud').checked;
+    updateOutputs();
+    $('rowThrOffset').classList.toggle('hidden', P.thrMode !== 'otsu');
+    $('rowManualThr').classList.toggle('hidden', P.thrMode !== 'manual');
+  }
+
+  function updateOutputs() {
+    $('o_thrOffset').textContent = P.thrOffset;
+    $('o_manualThr').textContent = P.manualThr;
+    $('o_sizeMin').textContent = P.sizeMin;
+    $('o_sizeMax').textContent = P.sizeMax;
+    $('o_aspectMin').textContent = fmt(P.aspectMin, 2);
+    $('o_satLimit').textContent = P.satLimit + '%';
+    $('o_tol').textContent = fmt(P.tol, 1);
+    $('o_rmsLimit').textContent = fmt(P.rmsLimit, 2);
+  }
+
+  function applyParamsToUI(src) {
+    $('procWidth').value = String(src.procWidth);
+    $('fpsCap').value = String(src.fpsCap);
+    $('thrMode').value = src.thrMode;
+    $('thrOffset').value = src.thrOffset;
+    $('manualThr').value = src.manualThr;
+    $('sizeMin').value = src.sizeMin;
+    $('sizeMax').value = src.sizeMax;
+    $('aspectMin').value = src.aspectMin;
+    $('bwMin').value = src.bwMin;
+    $('bwMax').value = src.bwMax;
+    $('peakMin').value = src.peakMin;
+    $('overexp').checked = !!src.overexp;
+    $('satLimit').value = src.satLimit;
+    $('doNumber').checked = !!src.doNumber;
+    $('hand').value = String(src.hand);
+    $('minCluster').value = src.minCluster;
+    $('maxCluster').value = src.maxCluster;
+    $('tol').value = src.tol;
+    $('rmsLimit').value = src.rmsLimit;
+    $('maxTargets').value = src.maxTargets;
+    $('showPts').checked = !!src.showPts;
+    $('showBox').checked = !!src.showBox;
+    $('showSub').checked = !!src.showSub;
+    $('showNG').checked = !!src.showNG;
+    $('showHud').checked = !!src.showHud;
+    readParams();
+  }
+
+  function onPanelInput() {
+    readParams();
+    if (sourceIsImage) reprocessNeeded = true;
+  }
+
+  // ---------------- Worker ----------------
+  var coreScriptLoading = false;
+  function initWorker() {
+    if (location.protocol === 'file:') {
+      if (typeof self.__ACW === 'function') { startBlobWorker(); return; }
+      if (coreScriptLoading) return;
+      coreScriptLoading = true;
+      var sc = document.createElement('script');
+      sc.src = 'core.js';
+      sc.onload = function () { coreScriptLoading = false; startBlobWorker(); };
+      sc.onerror = function () {
+        coreScriptLoading = false;
+        setStatus('核心脚本加载失败：请确认 core.js 与 index.html 同目录', 'err');
+      };
+      document.head.appendChild(sc);
+      return;
+    }
+    attachWorker('core.js');
+  }
+
+  function startBlobWorker() {
+    var fn = self.__ACW;
+    if (typeof fn !== 'function') {
+      setStatus('核心脚本未加载：请确认 core.js 与页面同目录', 'err');
+      return;
+    }
+    try {
+      var url = URL.createObjectURL(new Blob(['(' + fn.toString() + ')();'], { type: 'application/javascript' }));
+      attachWorker(url);
+    } catch (e) {
+      setStatus('Worker 创建失败：' + (e.message || e), 'err');
+    }
+  }
+
+  function attachWorker(url) {
+    try {
+      worker = new Worker(url);
+    } catch (e) {
+      setStatus('Worker 加载失败：' + (e.message || e), 'err');
+      return;
+    }
+    worker.onmessage = function (ev) {
+      var msg = ev.data;
+      pending = false;
+      if (msg.type === 'error') {
+        console.error('[worker]', msg.message);
+        setStatus('检测出错：' + msg.message.split('\n')[0], 'err');
+        return;
+      }
+      var now = performance.now();
+      if (stats.lastResTime) {
+        var dt = (now - stats.lastResTime) / 1000;
+        if (dt > 0) { var inst = 1 / dt; stats.detFps = stats.detFps ? stats.detFps * 0.8 + inst * 0.2 : inst; }
+      }
+      stats.lastResTime = now;
+      stats.resCount++;
+      stats.detMs = msg.detMs; stats.numMs = msg.numMs; stats.thr = msg.thr;
+      stats.bufW = msg.procW; stats.bufH = msg.procH;
+      lastResult = msg;
+      if (sourceIsImage && reprocessNeeded) {
+        reprocessNeeded = false;
+        sendFrame();
+      }
+      updateHud();
+    };
+    worker.onerror = function (e) {
+      pending = false;
+      console.error('[worker error]', e.message || e);
+      setStatus('Worker 加载失败：请确认 core.js 与 index.html 同目录', 'err');
+    };
+    // file:// 下核心脚本异步载入，可能比 ?img= 图片更晚就绪：就绪后补发一帧
+    if (sourceReady() && detectOn) sendFrame();
+  }
+
+  function sendFrame() {
+    if (!worker || pending || !source || !srcW || !srcH || !detectOn) return;
+    var pw = P.procWidth === 0 ? srcW : Math.min(P.procWidth, srcW);
+    if (pw < 32) pw = srcW;
+    var ph = Math.max(1, Math.round(srcH * pw / srcW));
+    if (workCanvas.width !== pw || workCanvas.height !== ph) {
+      workCanvas.width = pw; workCanvas.height = ph;
+    }
+    try {
+      wctx.drawImage(source, 0, 0, pw, ph);
+      var img = wctx.getImageData(0, 0, pw, ph);
+      pending = true;
+      stats.lastSubmit = performance.now();
+      seq++;
+      lastSentSeq = seq;
+      var det = {
+        thrMode: P.thrMode, thrOffset: P.thrOffset, manualThr: P.manualThr,
+        sizeMin: P.sizeMin, sizeMax: P.sizeMax, yMin: P.sizeMin, yMax: P.sizeMax,
+        aspectMin: P.aspectMin, bwMin: P.bwMin, bwMax: P.bwMax, peakMin: P.peakMin,
+        overexp: P.overexp, satLimit: P.satLimit
+      };
+      var num = {
+        mergeR: 2.0, clusterFactor: 3.0, clusterRMin: 10.0, clusterRMax: 60.0,
+        minCluster: P.minCluster, maxCluster: P.maxCluster, rmsLimit: P.rmsLimit,
+        maxTargets: P.maxTargets, tol: P.tol, hand: P.hand
+      };
+      worker.postMessage({ type: 'frame', seq: seq, w: pw, h: ph, rgba: img.data.buffer,
+        det: det, num: num, doNumber: P.doNumber }, [img.data.buffer]);
+    } catch (e) {
+      pending = false;
+      var emsg = e && e.message || String(e);
+      if (location.protocol === 'file:' && /tainted|cross-origin/i.test(emsg)) {
+        emsg = 'file:// 下不能直接读取本地图片路径，请改用「打开图片」或把图片拖进画面';
+      }
+      setStatus('取帧失败：' + emsg, 'err');
+    }
+  }
+
+  // ---------------- 状态 ----------------
+  function setStatus(text, cls) {
+    statusChip.textContent = text;
+    statusChip.className = cls || '';
+  }
+  function sourceReady() { return !!(source && srcW > 0 && srcH > 0); }
+
+  // ---------------- 相机 ----------------
+  async function refreshDevices() {
+    try {
+      var devs = await navigator.mediaDevices.enumerateDevices();
+      var sel = $('camSelect'), cur = sel.value;
+      sel.innerHTML = '<option value="">默认相机</option>';
+      for (var i = 0; i < devs.length; i++) {
+        if (devs[i].kind !== 'videoinput') continue;
+        var o = document.createElement('option');
+        o.value = devs[i].deviceId;
+        o.textContent = devs[i].label || ('相机 ' + (i + 1));
+        sel.appendChild(o);
+      }
+      if (cur) sel.value = cur;
+    } catch (e) {}
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('当前页面无法使用相机（需 http://localhost 或 HTTPS）', 'err');
+      return;
+    }
+    stopCamera(true);
+    sourceIsImage = false; source = null; srcW = srcH = 0; lastResult = null;
+    var rv = $('resSelect').value.split('x');
+    var constraints = { audio: false, video: {
+      width: { ideal: parseInt(rv[0], 10) }, height: { ideal: parseInt(rv[1], 10) }, frameRate: { ideal: 60 } } };
+    var devId = $('camSelect').value;
+    if (devId) constraints.video.deviceId = { exact: devId };
+    setStatus('正在打开相机…');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (e) {
+      setStatus('相机打开失败：' + (e.name || '') + ' ' + (e.message || ''), 'err');
+      return;
+    }
+    video.srcObject = stream;
+    try { await video.play(); } catch (e) {}
+    await new Promise(function (resolve) {
+      if (video.videoWidth > 0) { resolve(); return; }
+      var t = setTimeout(resolve, 1500);
+      video.onloadedmetadata = function () { clearTimeout(t); resolve(); };
+    });
+    srcW = video.videoWidth; srcH = video.videoHeight;
+    if (!srcW || !srcH) { setStatus('相机没有输出画面', 'err'); return; }
+    source = video;
+    running = true; detectOn = true;
+    pending = false; lastResult = null;
+    $('btnStop').disabled = false; $('btnPause').disabled = false; $('btnPause').textContent = '暂停检测';
+    $('btnCam').textContent = '重新启动';
+    $('empty').style.display = 'none';
+    setStatus('相机运行中 ' + srcW + '×' + srcH, 'on');
+    refreshDevices();
+    updateHud();
+  }
+
+  function stopCamera(silent) {
+    running = false;
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    video.srcObject = null;
+    source = null; srcW = srcH = 0; lastResult = null; pending = false;
+    $('btnStop').disabled = true; $('btnPause').disabled = true;
+    $('btnCam').textContent = '启动相机';
+    if (!silent) {
+      $('empty').style.display = 'flex';
+      setStatus('已停止');
+    }
+  }
+
+  // ---------------- 图片 ----------------
+  function adoptImage(img, revokeUrl) {
+    stopCamera(true);
+    source = img; sourceIsImage = true; srcW = img.naturalWidth; srcH = img.naturalHeight;
+    lastResult = null; pending = false; reprocessNeeded = false;
+    $('empty').style.display = 'none';
+    $('btnStop').disabled = false; $('btnPause').disabled = false; $('btnPause').textContent = '暂停检测';
+    $('btnCam').textContent = '启动相机';
+    setStatus('图片 ' + srcW + '×' + srcH, 'on');
+    running = true; detectOn = true;
+    sendFrame();
+    updateHud();
+    if (revokeUrl) URL.revokeObjectURL(revokeUrl);
+  }
+  function loadImageFile(file) {
+    if (!file) return;
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () { adoptImage(img, url); };
+    img.onerror = function () { setStatus('图片读取失败', 'err'); URL.revokeObjectURL(url); };
+    img.src = url;
+  }
+  // 也支持 ?img=xxx.jpg 直接载入（便于自测/演示）
+  function loadImageURL(url) {
+    var img = new Image();
+    img.onload = function () { adoptImage(img, null); };
+    img.onerror = function () { setStatus('图片读取失败：' + url, 'err'); };
+    img.src = url;
+  }
+
+  // ---------------- 绘制 ----------------
+  function resizeView() {
+    var stage = $('stage');
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(1, Math.round(stage.clientWidth * dpr));
+    var h = Math.max(1, Math.round(stage.clientHeight * dpr));
+    if (view.width !== w || view.height !== h) { view.width = w; view.height = h; }
+  }
+
+  function fitRect(sw, sh, cw, ch) {
+    if (!sw || !sh) return [0, 0, cw, ch, 1];
+    var s = Math.min(cw / sw, ch / sh);
+    var dw = sw * s, dh = sh * s;
+    return [(cw - dw) / 2, (ch - dh) / 2, dw, dh, s];
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawOverlay(ctx, res, ox, oy, dw, dh) {
+    if (!res) return;
+    var fx = dw / res.procW, fy = dh / res.procH;
+    var X = function (u) { return ox + u * fx; };
+    var Y = function (v) { return oy + v * fy; };
+    var base = Math.max(0.7, dw / 1100);
+    var lw = Math.max(1.5, 1.8 * base);
+
+    // 1) NG 簇
+    if (P.showNG && res.res) {
+      var minN = res.res.minCluster || P.minCluster;
+      var fl = res.res.failed || [];
+      for (var i = 0; i < fl.length; i++) {
+        var f = fl[i];
+        if (!f.bbox || (f.n || 0) < minN) continue;
+        var fw = f.bbox[2] - f.bbox[0], fh = f.bbox[3] - f.bbox[1];
+        var pad = Math.max(8, 0.22 * Math.max(fw, fh));
+        var x0 = X(f.bbox[0] - pad), y0 = Y(f.bbox[1] - pad), x1 = X(f.bbox[2] + pad), y1 = Y(f.bbox[3] + pad);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(160,175,195,0.85)';
+        ctx.lineWidth = Math.max(1, lw * 0.75);
+        ctx.setLineDash([6 * base, 4 * base]);
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.setLineDash([]);
+        ctx.font = Math.max(10, Math.round(11 * base)) + 'px "Segoe UI", "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = 'rgba(190,205,225,0.92)';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('NG ' + (f.n || 0) + 'P', x0, Math.max(oy + 12 * base, y0 - 4 * base));
+        ctx.restore();
+      }
+    }
+
+    // 2) 已解码块：先画所有框/点，再统一画编号文字（避免下一行块框盖住上一行编号）
+    if (res.res && P.showBox) {
+      var bl = res.res.blocks || [];
+      var tags = [];
+      for (var b = 0; b < bl.length; b++) {
+        var bb = bl[b];
+        var bw = bb.bbox[2] - bb.bbox[0], bh = bb.bbox[3] - bb.bbox[1];
+        var pad2 = Math.max(8, 0.25 * Math.max(bw, bh));
+        var bx0 = X(bb.bbox[0] - pad2), by0 = Y(bb.bbox[1] - pad2);
+        var bx1 = X(bb.bbox[2] + pad2), by1 = Y(bb.bbox[3] + pad2);
+        var col = bb.duplicate ? '#ffb74d' : '#4ade80';
+        // 旋转框：Worker 已按解码姿态给出 4 个角点（处理图坐标），这里只做画面映射
+        var quad = null, q = bb.quad;
+        if (q && q.length === 4) {
+          quad = [];
+          var qx0 = Infinity, qy0 = Infinity, qx1 = -Infinity, qy1 = -Infinity;
+          for (var qi = 0; qi < 4; qi++) {
+            var qp = [X(q[qi][0]), Y(q[qi][1])];
+            quad.push(qp);
+            if (qp[0] < qx0) qx0 = qp[0]; if (qp[0] > qx1) qx1 = qp[0];
+            if (qp[1] < qy0) qy0 = qp[1]; if (qp[1] > qy1) qy1 = qp[1];
+          }
+          bx0 = qx0; by0 = qy0; bx1 = qx1; by1 = qy1;
+        }
+        ctx.save();
+        ctx.strokeStyle = col; ctx.lineWidth = lw + 0.5;
+        ctx.lineJoin = 'round';
+        if (quad) {
+          ctx.beginPath();
+          ctx.moveTo(quad[0][0], quad[0][1]);
+          for (var qk = 1; qk < 4; qk++) ctx.lineTo(quad[qk][0], quad[qk][1]);
+          ctx.closePath();
+          ctx.stroke();
+        } else {
+          ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+        }
+
+        // 模板点（蓝）与 nugget（橙环）
+        var tp = bb.tmplPts || [];
+        ctx.fillStyle = '#60a5fa';
+        for (var t = 0; t < tp.length; t++) {
+          ctx.beginPath(); ctx.arc(X(tp[t][3]), Y(tp[t][4]), Math.max(2.2, 2.6 * base), 0, 6.2832); ctx.fill();
+        }
+        var np = bb.nugPts || [];
+        ctx.strokeStyle = '#fb923c'; ctx.lineWidth = Math.max(1.5, lw);
+        for (var q = 0; q < np.length; q++) {
+          ctx.beginPath(); ctx.arc(X(np[q][3]), Y(np[q][4]), Math.max(5, 6.5 * base), 0, 6.2832); ctx.stroke();
+        }
+        ctx.restore();
+        tags.push([bb, bx0, by0, bx1, by1, col]);
+      }
+      for (var ti = 0; ti < tags.length; ti++) {
+        var bb2 = tags[ti][0], tx0 = tags[ti][1], ty0 = tags[ti][2], tx1 = tags[ti][3], ty1 = tags[ti][4], tcol = tags[ti][5];
+        ctx.save();
+        var lab = String(bb2.codeId);
+        var lfs = Math.max(14, Math.round(19 * base));
+        ctx.font = '700 ' + lfs + 'px "Segoe UI", "Microsoft YaHei", sans-serif';
+        ctx.textBaseline = 'bottom';
+        var tw = ctx.measureText(lab).width;
+        var lx = tx0, ly = ty0 - 5 * base;
+        if (ly - lfs < oy + 4) ly = ty1 + lfs + 6 * base;
+        ctx.fillStyle = 'rgba(8,16,26,0.86)';
+        roundRect(ctx, lx - 4 * base, ly - lfs - 4 * base, tw + 12 * base, lfs + 8 * base, 5 * base);
+        ctx.fill();
+        ctx.fillStyle = tcol;
+        ctx.fillText(lab, lx + 2 * base, ly);
+
+        if (P.showSub) {
+          var sub = '[' + (bb2.slots || []).join(',') + '] ' + (bb2.rms !== null && bb2.rms !== undefined ? bb2.rms.toFixed(2) : '-') + 'px';
+          var sfs = Math.max(10, Math.round(12.5 * base));
+          ctx.font = sfs + 'px Consolas, "Segoe UI", monospace';
+          var sw2 = ctx.measureText(sub).width;
+          var sx = lx + tw + 14 * base;
+          // 靶纸密集时块框很窄：槽位/RMS 放不下就自动不画，避免相邻块文字互相盖住
+          if (sx + sw2 + 4 * base <= tx1) {
+            ctx.fillStyle = 'rgba(8,16,26,0.78)';
+            roundRect(ctx, sx - 4 * base, ly - lfs + 1 * base, sw2 + 8 * base, sfs + 5 * base, 4 * base);
+            ctx.fill();
+            ctx.fillStyle = tcol;
+            ctx.fillText(sub, sx, ly - 2 * base);
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    // 3) 提点
+    if (P.showPts && res.acc) {
+      ctx.save();
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = Math.max(1.2, 1.5 * base);
+      for (var a = 0; a < res.acc.length; a++) {
+        ctx.beginPath();
+        ctx.arc(X(res.acc[a].u), Y(res.acc[a].v), Math.max(2.2, 3.0 * base), 0, 6.2832);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawHud() {
+    if (!P.showHud || !sourceReady()) { hudEl.style.display = 'none'; return; }
+    hudEl.style.display = 'block';
+  }
+
+  function updateHud() {
+    if (!P.showHud) { hudEl.style.display = 'none'; return; }
+    var r = lastResult;
+    if (!r) {
+      hudEl.style.display = 'block';
+      hudEl.textContent = '等待第一帧…';
+      return;
+    }
+    hudEl.style.display = 'block';
+    var nblk = r.res ? r.res.blocks.length : 0;
+    var detLabel = sourceIsImage ? '静态图' : ('<span class="dim">检测</span> ' + stats.detFps.toFixed(1) + ' fps');
+    var lines = [
+      '<b>FPS ' + stats.renderFps.toFixed(0) + '</b>  ' + detLabel,
+      '<span class="dim">det</span> ' + r.detMs.toFixed(1) + ' ms  <span class="dim">num</span> ' + r.numMs.toFixed(1) + ' ms',
+      '点 ' + r.acc.length + '  拒 ' + r.rejCount + '  块 <b>' + nblk + '</b>  编号 ' + (P.doNumber ? 'ON' : 'OFF'),
+      '阈值 ' + r.thr + (r.otsu >= 0 ? ' (Otsu ' + r.otsu + ')' : '') + '  ' + r.procW + '×' + r.procH
+    ];
+    hudEl.innerHTML = lines.join('\n');
+  }
+
+  var lastHudUpdate = 0;
+  function tick(ts) {
+    requestAnimationFrame(tick);
+    var now = (typeof ts === 'number' ? ts : performance.now());
+    if (stats.lastTick) {
+      var dt = (now - stats.lastTick) / 1000;
+      if (dt > 0) stats.renderFps = stats.renderFps ? stats.renderFps * 0.9 + (1 / dt) * 0.1 : 1 / dt;
+    }
+    stats.lastTick = now;
+
+    resizeView();
+    var cw = view.width, ch = view.height;
+    vctx.fillStyle = '#04070d';
+    vctx.fillRect(0, 0, cw, ch);
+    if (sourceReady()) {
+      var fit = fitRect(srcW, srcH, cw, ch);
+      try { vctx.drawImage(source, fit[0], fit[1], fit[2], fit[3]); } catch (e) {}
+      if (lastResult && detectOn) drawOverlay(vctx, lastResult, fit[0], fit[1], fit[2], fit[3]);
+    }
+
+    if (sourceReady() && detectOn) {
+      if (sourceIsImage) {
+        if (reprocessNeeded && !pending) { reprocessNeeded = false; sendFrame(); }
+      } else {
+        var minGap = P.fpsCap > 0 ? 1000 / P.fpsCap : 0;
+        var since = performance.now() - stats.lastSubmit;
+        // 给 0.9 的余量，避免 rAF 16.7ms 节拍把 30fps 卡成 20fps
+        if (!pending && (stats.lastSubmit === 0 || since >= minGap * 0.9)) sendFrame();
+      }
+    }
+    if (now - lastHudUpdate > 250) {
+      lastHudUpdate = now;
+      drawHud();
+      if (sourceReady() && lastResult) updateHud();
+    }
+  }
+
+  // ---------------- 导出 ----------------
+  // 截图：以源分辨率同时保存「原图」与「效果图」（原图 + 当前叠加），不截 UI/HUD
+  function snapshot() {
+    if (!sourceReady()) return;
+    var sw = srcW, sh = srcH;
+    var raw = document.createElement('canvas');
+    raw.width = sw; raw.height = sh;
+    var rctx = raw.getContext('2d');
+    rctx.drawImage(source, 0, 0, sw, sh);
+    var eff = document.createElement('canvas');
+    eff.width = sw; eff.height = sh;
+    var ectx = eff.getContext('2d');
+    ectx.drawImage(raw, 0, 0);
+    if (lastResult) {
+      try { drawOverlay(ectx, lastResult, 0, 0, sw, sh); } catch (e) { console.error('[snapshot overlay]', e); }
+    }
+    var d = new Date(), ts = '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' +
+      pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+    raw.toBlob(function (blob) {
+      if (blob) downloadBlob(blob, 'coded_target_' + ts + '_raw.png');
+    }, 'image/png');
+    eff.toBlob(function (blob) {
+      if (!blob) return;
+      // 留一点间隔，避免两个下载在同一任务里被浏览器合并/拦截
+      setTimeout(function () { downloadBlob(blob, 'coded_target_' + ts + '_effect.png'); }, 150);
+    }, 'image/png');
+    setStatus('已保存原图 + 效果图（' + sw + '×' + sh + '）', 'on');
+  }
+  function pad2(v) { return v < 10 ? '0' + v : '' + v; }
+
+  function exportCsv() {
+    if (!lastResult || !lastResult.res) { setStatus('暂无编号结果', 'err'); return; }
+    var r = lastResult, k = srcW / r.procW;
+    var rows = [['block', 'code_id', 'slots', 'template_inliers', 'tmpl_err_px', 'nug_err_px', 'rms_px',
+      'n_points', 'center_u', 'center_v', 'duplicate']];
+    var bl = r.res.blocks || [];
+    for (var i = 0; i < bl.length; i++) {
+      var b = bl[i];
+      rows.push([i + 1, b.codeId, (b.slots || []).join(' '), b.tmplInl || '',
+        b.tmplErr != null ? b.tmplErr.toFixed(3) : '', b.nugErr != null ? b.nugErr.toFixed(3) : '',
+        b.rms != null ? b.rms.toFixed(3) : '', b.n || 0,
+        (b.center[0] * k).toFixed(2), (b.center[1] * k).toFixed(2), b.duplicate ? 1 : 0]);
+    }
+    var csv = '\ufeff' + rows.map(function (row) {
+      return row.map(function (v) { return /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v; }).join(',');
+    }).join('\r\n');
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'coded_target_codes_' + Date.now() + '.csv');
+  }
+
+  function downloadBlob(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // ---------------- 事件绑定 ----------------
+  var panel = $('panel');
+  panel.addEventListener('input', onPanelInput);
+  panel.addEventListener('change', onPanelInput);
+
+  $('btnCam').addEventListener('click', startCamera);
+  $('btnStop').addEventListener('click', function () { stopCamera(false); });
+  $('camSelect').addEventListener('change', function () { if (stream) startCamera(); });
+  $('btnImg').addEventListener('click', function () { $('fileImg').click(); });
+  $('fileImg').addEventListener('change', function (e) {
+    if (e.target.files && e.target.files[0]) loadImageFile(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  $('btnPause').addEventListener('click', function () {
+    detectOn = !detectOn;
+    if (!detectOn) lastResult = null;
+    $('btnPause').textContent = detectOn ? '暂停检测' : '继续检测';
+  });
+  $('btnSnap').addEventListener('click', snapshot);
+  $('btnCsv').addEventListener('click', exportCsv);
+
+  // 拖拽图片
+  var drop = $('drop');
+  var stage = $('stage');
+  stage.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('show'); });
+  stage.addEventListener('dragleave', function () { drop.classList.remove('show'); });
+  stage.addEventListener('drop', function (e) {
+    e.preventDefault(); drop.classList.remove('show');
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadImageFile(f);
+  });
+
+  // ---------------- 启动 ----------------
+  // 直接使用默认参数，不再从 localStorage 恢复（避免旧预设参数残留污染默认值）
+  applyParamsToUI(Object.assign({}, DEFAULTS));
+  initWorker();
+  requestAnimationFrame(tick);
+
+  // ?img=xxx 自动载入测试图
+  var qImg = '';
+  try { qImg = new URLSearchParams(location.search).get('img') || ''; } catch (e) {}
+  if (qImg) loadImageURL(qImg);
+
+  // 便于调试
+  window.__codedTarget = { getP: function () { return P; }, getLast: function () { return lastResult; }, getStats: function () { return stats; } };
+})();
+</script>
+</body>
+</html>
